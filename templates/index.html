@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>JobTrack</title>
+    <style>
+        body {
+            max-width: 900px;
+            margin: 30px auto;
+            padding: 0 16px;
+            color: #222;
+            font-family: Arial, sans-serif;
+        }
+
+        h1 {
+            margin-bottom: 24px;
+        }
+
+        form,
+        .filters {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: end;
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+        }
+
+        input,
+        select,
+        button {
+            min-height: 34px;
+            padding: 5px 8px;
+            font: inherit;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th,
+        td {
+            padding: 9px;
+            border: 1px solid #ccc;
+            text-align: left;
+        }
+
+        th {
+            background: #f2f2f2;
+        }
+
+        #message {
+            min-height: 1.2em;
+            margin: 0 0 16px;
+        }
+
+        @media (max-width: 600px) {
+            .table-wrap {
+                overflow-x: auto;
+            }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>JobTrack</h1>
+
+        <form id="job-form">
+            <div>
+                <label for="company">Company</label>
+                <input id="company" name="company" type="text" required>
+            </div>
+            <div>
+                <label for="role">Role</label>
+                <input id="role" name="role" type="text" required>
+            </div>
+            <div>
+                <label for="status">Status</label>
+                <select id="status" name="status">
+                    <option>Applied</option>
+                    <option>Interview</option>
+                    <option>Rejected</option>
+                    <option>Offer</option>
+                </select>
+            </div>
+            <div>
+                <label for="applied-date">Date</label>
+                <input id="applied-date" name="applied_date" type="date" required>
+            </div>
+            <button type="submit">Add job</button>
+        </form>
+
+        <p id="message" role="status" aria-live="polite"></p>
+
+        <div class="filters">
+            <div>
+                <label for="status-filter">Filter by status</label>
+                <select id="status-filter">
+                    <option value="">All</option>
+                    <option>Applied</option>
+                    <option>Interview</option>
+                    <option>Rejected</option>
+                    <option>Offer</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Company</th>
+                        <th>Role</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="jobs-list"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <script>
+        const statuses = ["Applied", "Interview", "Rejected", "Offer"];
+        const form = document.querySelector("#job-form");
+        const jobsList = document.querySelector("#jobs-list");
+        const statusFilter = document.querySelector("#status-filter");
+        const message = document.querySelector("#message");
+
+        async function loadJobs() {
+            try {
+                const query = statusFilter.value
+                    ? `?status=${encodeURIComponent(statusFilter.value)}`
+                    : "";
+                const response = await fetch(`/api/jobs${query}`);
+                if (!response.ok) throw new Error("Could not load jobs.");
+
+                const jobs = await response.json();
+                jobsList.replaceChildren();
+
+                jobs.forEach((job) => {
+                    const row = document.createElement("tr");
+                    row.dataset.id = job.id;
+
+                    [job.company, job.role, job.applied_date].forEach((value) => {
+                        const cell = document.createElement("td");
+                        cell.textContent = value || "";
+                        row.appendChild(cell);
+                    });
+
+                    const statusCell = document.createElement("td");
+                    const statusSelect = document.createElement("select");
+                    statusSelect.className = "job-status";
+                    const jobStatuses = statuses.includes(job.status)
+                        ? statuses
+                        : [job.status, ...statuses];
+                    jobStatuses.forEach((status) => {
+                        const option = document.createElement("option");
+                        option.value = status;
+                        option.textContent = status;
+                        option.selected = status === job.status;
+                        statusSelect.appendChild(option);
+                    });
+                    statusCell.appendChild(statusSelect);
+                    row.appendChild(statusCell);
+
+                    const actionsCell = document.createElement("td");
+                    const deleteButton = document.createElement("button");
+                    deleteButton.type = "button";
+                    deleteButton.className = "delete-job";
+                    deleteButton.textContent = "Delete";
+                    actionsCell.appendChild(deleteButton);
+                    row.appendChild(actionsCell);
+
+                    jobsList.appendChild(row);
+                });
+            } catch (error) {
+                message.textContent = error.message;
+            }
+        }
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const job = Object.fromEntries(new FormData(form));
+            try {
+                const response = await fetch("/api/jobs", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(job)
+                });
+
+                if (!response.ok) {
+                    message.textContent = "Could not add job.";
+                    return;
+                }
+
+                form.reset();
+                message.textContent = "Job added.";
+                await loadJobs();
+            } catch (error) {
+                message.textContent = error.message;
+            }
+        });
+
+        statusFilter.addEventListener("change", loadJobs);
+
+        jobsList.addEventListener("change", async (event) => {
+            if (!event.target.matches(".job-status")) return;
+            const jobId = event.target.closest("tr").dataset.id;
+            try {
+                const response = await fetch(`/api/jobs/${jobId}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ new_status: event.target.value })
+                });
+
+                message.textContent = response.ok
+                    ? "Status updated."
+                    : "Could not update status.";
+                if (response.ok) await loadJobs();
+            } catch (error) {
+                message.textContent = error.message;
+            }
+        });
+
+        jobsList.addEventListener("click", async (event) => {
+            if (!event.target.matches(".delete-job")) return;
+            const jobId = event.target.closest("tr").dataset.id;
+            try {
+                const response = await fetch(`/api/jobs/${jobId}`, {
+                    method: "DELETE"
+                });
+
+                message.textContent = response.ok
+                    ? "Job deleted."
+                    : "Could not delete job.";
+                if (response.ok) await loadJobs();
+            } catch (error) {
+                message.textContent = error.message;
+            }
+        });
+
+        loadJobs();
+    </script>
+</body>
+</html>
